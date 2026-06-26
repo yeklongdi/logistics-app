@@ -1,0 +1,400 @@
+<%- include('partials/header', { title: '后台管理 - 物流下单系统' }) %>
+
+<h2 class="page-title">⚙️ 后台管理</h2>
+
+<div class="admin-tabs">
+  <button class="tab-btn active" onclick="switchTab('pricing')">💰 定价管理</button>
+  <button class="tab-btn" onclick="switchTab('orders')">📦 订单管理</button>
+  <button class="tab-btn" onclick="switchTab('users')">👥 用户管理</button>
+  <button class="tab-btn" onclick="switchTab('settings')">⚙️ 系统设置</button>
+</div>
+
+<!-- ===== 定价管理 ===== -->
+<div id="tab-pricing" class="tab-content active">
+  <div class="section-header">
+    <h3>车型定价配置</h3>
+    <button class="btn btn-sm btn-primary" onclick="showAddPricing()">+ 添加车型</button>
+  </div>
+
+  <table class="admin-table" id="pricingTable">
+    <thead>
+      <tr>
+        <th>车型</th>
+        <th>单价（元/米）</th>
+        <th>说明</th>
+        <th>更新时间</th>
+        <th>操作</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <!-- 添加/编辑弹窗 -->
+  <div id="pricingModal" class="modal" style="display:none">
+    <div class="modal-content">
+      <h3 id="pricingModalTitle">添加车型</h3>
+      <form onsubmit="savePricing(event)">
+        <input type="hidden" id="pricingId" value="">
+        <div class="form-group">
+          <label for="pricingVehicleType">车型名称 <span class="required">*</span></label>
+          <input type="text" id="pricingVehicleType" required placeholder="如：小型货车（2吨）">
+        </div>
+        <div class="form-group">
+          <label for="pricingRate">每米单价（元） <span class="required">*</span></label>
+          <input type="number" id="pricingRate" required step="0.01" min="0.01" placeholder="如：0.05">
+        </div>
+        <div class="form-group">
+          <label for="pricingDesc">说明</label>
+          <input type="text" id="pricingDesc" placeholder="如：适合小件货物">
+        </div>
+        <div class="form-group form-actions">
+          <button type="submit" class="btn btn-primary">保存</button>
+          <button type="button" class="btn btn-secondary" onclick="closePricingModal()">取消</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <div id="modalOverlay" class="modal-overlay" style="display:none" onclick="closePricingModal()"></div>
+</div>
+
+<!-- ===== 订单管理 ===== -->
+<div id="tab-orders" class="tab-content">
+  <h3>所有订单</h3>
+  <div id="adminOrdersLoading" class="loading-text">加载中...</div>
+  <div id="adminOrdersList"></div>
+</div>
+
+<!-- ===== 用户管理 ===== -->
+<div id="tab-users" class="tab-content">
+  <div class="section-header">
+    <h3>用户列表</h3>
+    <span style="color:#888;font-size:0.85em">可在此提拔/撤销管理员</span>
+  </div>
+  <div id="adminUsersLoading" class="loading-text">加载中...</div>
+  <div id="adminUsersList"></div>
+</div>
+
+<!-- ===== 系统设置 ===== -->
+<div id="tab-settings" class="tab-content">
+  <h3>全局参数配置</h3>
+  <div class="settings-card">
+    <div class="form-group">
+      <label for="speedKmh">🚛 运输速度（公里/小时）</label>
+      <p style="color:#888;font-size:0.85em;margin-bottom:8px">系统会根据「距离 ÷ 速度」自动计算预计送达耗时，显示在下单页和订单列表中</p>
+      <div style="display:flex;align-items:center;gap:12px">
+        <input type="number" id="speedKmh" step="1" min="1" max="200" style="width:120px">
+        <span style="font-size:1.1em;color:#555">公里/小时</span>
+        <button class="btn btn-primary" onclick="saveSettings()">保存</button>
+        <span id="settingsSaved" style="color:#2e7d32;display:none">✅ 已保存</span>
+      </div>
+      <div style="margin-top:10px;color:#888;font-size:0.85em">
+        💡 参考：市区货车平均 40-60 km/h，长途货运 70-90 km/h
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Tab 切换
+function switchTab(tab) {
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+  event.target.classList.add('active');
+  if (tab === 'orders') loadAdminOrders();
+  if (tab === 'users') loadAdminUsers();
+  if (tab === 'settings') loadSettings();
+}
+
+// ===== 定价管理 =====
+async function loadPricing() {
+  const res = await fetch('/api/admin/pricing');
+  const data = await res.json();
+  const tbody = document.querySelector('#pricingTable tbody');
+  tbody.innerHTML = data.pricing.map(p => `
+    <tr>
+      <td><strong>${p.vehicle_type}</strong></td>
+      <td>${p.rate_per_meter.toFixed(2)} 元/米</td>
+      <td>${p.description || '-'}</td>
+      <td>${new Date(p.updated_at).toLocaleString('zh-CN')}</td>
+      <td>
+        <button class="btn btn-sm btn-secondary" onclick='editPricing(${JSON.stringify(p)})'>编辑</button>
+        <button class="btn btn-sm btn-danger" onclick="deletePricing(${p.id})">删除</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function showAddPricing() {
+  document.getElementById('pricingModalTitle').textContent = '添加车型';
+  document.getElementById('pricingId').value = '';
+  document.getElementById('pricingVehicleType').value = '';
+  document.getElementById('pricingRate').value = '';
+  document.getElementById('pricingDesc').value = '';
+  document.getElementById('pricingModal').style.display = 'block';
+  document.getElementById('modalOverlay').style.display = 'block';
+}
+
+function editPricing(p) {
+  document.getElementById('pricingModalTitle').textContent = '编辑车型';
+  document.getElementById('pricingId').value = p.id;
+  document.getElementById('pricingVehicleType').value = p.vehicle_type;
+  document.getElementById('pricingRate').value = p.rate_per_meter;
+  document.getElementById('pricingDesc').value = p.description || '';
+  document.getElementById('pricingModal').style.display = 'block';
+  document.getElementById('modalOverlay').style.display = 'block';
+}
+
+function closePricingModal() {
+  document.getElementById('pricingModal').style.display = 'none';
+  document.getElementById('modalOverlay').style.display = 'none';
+}
+
+async function savePricing(e) {
+  e.preventDefault();
+  const id = document.getElementById('pricingId').value;
+  const body = {
+    vehicle_type: document.getElementById('pricingVehicleType').value,
+    rate_per_meter: parseFloat(document.getElementById('pricingRate').value),
+    description: document.getElementById('pricingDesc').value
+  };
+
+  const url = id ? '/api/admin/pricing/' + id : '/api/admin/pricing';
+  const method = id ? 'PUT' : 'POST';
+
+  await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+
+  closePricingModal();
+  loadPricing();
+}
+
+async function deletePricing(id) {
+  if (!confirm('确定删除该车型定价吗？')) return;
+  await fetch('/api/admin/pricing/' + id, { method: 'DELETE' });
+  loadPricing();
+}
+
+// ===== 订单管理 =====
+async function loadAdminOrders() {
+  document.getElementById('adminOrdersLoading').style.display = 'block';
+  const res = await fetch('/api/admin/orders');
+  const data = await res.json();
+  document.getElementById('adminOrdersLoading').style.display = 'none';
+
+  if (!data.orders.length) {
+    document.getElementById('adminOrdersList').innerHTML = '<div class="empty-state"><p>暂无订单</p></div>';
+    return;
+  }
+
+  const statusMap = {
+    pending: '待确认', confirmed: '已确认', in_transit: '运输中',
+    delivered: '已送达', cancelled: '已取消'
+  };
+
+  let html = '<table class="admin-table"><thead><tr>';
+  html += '<th>订单号</th><th>客户</th><th>电话</th><th>车型</th>';
+  html += '<th>取货</th><th>送货</th><th>距离</th><th>总价</th><th>状态</th><th>操作</th></tr></thead><tbody>';
+
+  data.orders.forEach(o => {
+    html += '<tr>';
+    html += '<td>#' + o.id + '</td>';
+    html += '<td>' + o.username + '</td>';
+    html += '<td>' + (o.user_phone || '-') + '</td>';
+    html += '<td>' + o.vehicle_type + '</td>';
+    html += '<td class="addr-cell" title="' + o.pickup_address + '">' + o.pickup_address.substring(0, 15) + '...</td>';
+    html += '<td class="addr-cell" title="' + o.delivery_address + '">' + o.delivery_address.substring(0, 15) + '...</td>';
+    html += '<td>' + formatDistance(o.distance_meters) + '</td>';
+    html += '<td>' + formatPrice(o.total_price) + '</td>';
+    html += '<td><select onchange="updateOrderStatus(' + o.id + ', this.value)">';
+    Object.entries(statusMap).forEach(([k, v]) => {
+      html += '<option value="' + k + '"' + (o.status === k ? ' selected' : '') + '>' + v + '</option>';
+    });
+    html += '</select></td>';
+    html += '<td>' + new Date(o.created_at).toLocaleString('zh-CN') + '</td>';
+    html += '</tr>';
+  });
+  html += '</tbody></table>';
+  document.getElementById('adminOrdersList').innerHTML = html;
+}
+
+async function updateOrderStatus(orderId, status) {
+  await fetch('/api/admin/orders/' + orderId + '/status', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status })
+  });
+}
+
+// ===== 用户管理 =====
+async function loadAdminUsers() {
+  document.getElementById('adminUsersLoading').style.display = 'block';
+  document.getElementById('adminUsersList').innerHTML = '';
+  const res = await fetch('/api/admin/users');
+  const data = await res.json();
+  document.getElementById('adminUsersLoading').style.display = 'none';
+
+  if (!data.users.length) {
+    document.getElementById('adminUsersList').innerHTML = '<div class="empty-state"><p>暂无用户</p></div>';
+    return;
+  }
+
+  let html = '<table class="admin-table"><thead><tr>';
+  html += '<th>ID</th><th>用户名</th><th>邮箱</th><th>手机号</th>';
+  html += '<th>角色</th><th>订单数</th><th>注册时间</th><th>操作</th></tr></thead><tbody>';
+
+  data.users.forEach(u => {
+    const isAdmin = u.role === 'admin';
+    html += '<tr>';
+    html += '<td>' + u.id + '</td>';
+    html += '<td><strong>' + u.username + '</strong></td>';
+    html += '<td>' + (u.email || '-') + '</td>';
+    html += '<td>' + (u.phone || '-') + '</td>';
+    html += '<td><span class="status-badge ' + (isAdmin ? 'status-confirmed' : 'status-pending') + '">'
+         + (isAdmin ? '管理员' : '顾客') + '</span></td>';
+    html += '<td>' + u.order_count + '</td>';
+    html += '<td>' + new Date(u.created_at).toLocaleString('zh-CN') + '</td>';
+    html += '<td>';
+    if (isAdmin) {
+      html += '<button class="btn btn-sm btn-secondary" onclick="toggleAdmin(' + u.id + ', \'customer\')">撤销管理员</button>';
+    } else {
+      html += '<button class="btn btn-sm btn-primary" onclick="toggleAdmin(' + u.id + ', \'admin\')">设为管理员</button>';
+    }
+    html += ' <button class="btn btn-sm btn-danger" onclick="deleteUser(' + u.id + ', \'' + u.username + '\')">删除</button>';
+    html += '</td></tr>';
+  });
+  html += '</tbody></table>';
+  document.getElementById('adminUsersList').innerHTML = html;
+}
+
+async function toggleAdmin(userId, newRole) {
+  const action = newRole === 'admin' ? '设为管理员' : '撤销管理员';
+  if (!confirm('确定要' + action + '吗？')) return;
+
+  const res = await fetch('/api/admin/users/' + userId + '/role', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: newRole })
+  });
+  const data = await res.json();
+  if (res.ok) {
+    loadAdminUsers();
+  } else {
+    alert(data.error || '操作失败');
+  }
+}
+
+async function deleteUser(userId, username) {
+  if (!confirm('确定要删除用户「' + username + '」吗？\n该用户的所有订单也会被删除，此操作不可撤销！')) return;
+
+  const res = await fetch('/api/admin/users/' + userId, { method: 'DELETE' });
+  const data = await res.json();
+  if (res.ok) {
+    loadAdminUsers();
+  } else {
+    alert(data.error || '删除失败');
+  }
+}
+
+// ===== 系统设置 =====
+let speedKmh = 60; // 全局运输速度
+
+async function loadSettings() {
+  const res = await fetch('/api/admin/settings');
+  const data = await res.json();
+  if (data.settings && data.settings.transport_speed_kmh) {
+    speedKmh = parseFloat(data.settings.transport_speed_kmh.value);
+    document.getElementById('speedKmh').value = speedKmh;
+  }
+}
+
+async function saveSettings() {
+  const speed = parseFloat(document.getElementById('speedKmh').value);
+  if (!speed || speed <= 0) {
+    alert('请输入有效的速度值');
+    return;
+  }
+  const res = await fetch('/api/admin/settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transport_speed_kmh: speed })
+  });
+  const data = await res.json();
+  if (res.ok) {
+    speedKmh = speed;
+    document.getElementById('settingsSaved').style.display = 'inline';
+    setTimeout(() => { document.getElementById('settingsSaved').style.display = 'none'; }, 2000);
+  } else {
+    alert(data.error || '保存失败');
+  }
+}
+
+// 计算预估到达时间
+function estimateTime(meters) {
+  const hours = meters / 1000 / speedKmh;
+  if (hours < 1) {
+    return Math.round(hours * 60) + ' 分钟';
+  }
+  const h = Math.floor(hours);
+  const m = Math.round((hours - h) * 60);
+  return h + '小时' + (m > 0 ? m + '分钟' : '');
+}
+
+// 覆盖 loadAdminOrders，加入预估时间和速度加载
+const originalLoadAdminOrders = loadAdminOrders;
+loadAdminOrders = async function() {
+  // 先加载设置获取速度
+  try {
+    const res = await fetch('/api/admin/settings');
+    const data = await res.json();
+    if (data.settings && data.settings.transport_speed_kmh) {
+      speedKmh = parseFloat(data.settings.transport_speed_kmh.value);
+    }
+  } catch(e) {}
+
+  document.getElementById('adminOrdersLoading').style.display = 'block';
+  const ordersRes = await fetch('/api/admin/orders');
+  const ordersData = await ordersRes.json();
+  document.getElementById('adminOrdersLoading').style.display = 'none';
+
+  if (!ordersData.orders.length) {
+    document.getElementById('adminOrdersList').innerHTML = '<div class="empty-state"><p>暂无订单</p></div>';
+    return;
+  }
+
+  const statusMap = {
+    pending: '待确认', confirmed: '已确认', in_transit: '运输中',
+    delivered: '已送达', cancelled: '已取消'
+  };
+
+  let html = '<table class="admin-table"><thead><tr>';
+  html += '<th>订单号</th><th>客户</th><th>车型</th>';
+  html += '<th>距离</th><th>预计耗时</th><th>总价</th><th>状态</th><th>下单时间</th></tr></thead><tbody>';
+
+  ordersData.orders.forEach(o => {
+    html += '<tr>';
+    html += '<td>#' + o.id + '</td>';
+    html += '<td>' + o.username + '</td>';
+    html += '<td>' + o.vehicle_type + '</td>';
+    html += '<td>' + formatDistance(o.distance_meters) + '</td>';
+    html += '<td><strong style="color:#1565c0">⏱ ' + estimateTime(o.distance_meters) + '</strong></td>';
+    html += '<td>' + formatPrice(o.total_price) + '</td>';
+    html += '<td><select onchange="updateOrderStatus(' + o.id + ', this.value)">';
+    Object.entries(statusMap).forEach(([k, v]) => {
+      html += '<option value="' + k + '"' + (o.status === k ? ' selected' : '') + '>' + v + '</option>';
+    });
+    html += '</select></td>';
+    html += '<td>' + new Date(o.created_at).toLocaleString('zh-CN') + '</td>';
+    html += '</tr>';
+  });
+  html += '</tbody></table>';
+  document.getElementById('adminOrdersList').innerHTML = html;
+};
+
+loadPricing();
+</script>
+
+<%- include('partials/footer') %>

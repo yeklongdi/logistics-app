@@ -1,0 +1,90 @@
+<%- include('partials/header', { title: '我的订单 - 物流下单系统' }) %>
+
+<h2 class="page-title">📋 我的订单</h2>
+
+<div id="ordersContainer">
+  <div id="ordersLoading" class="loading-text">加载中...</div>
+  <div id="ordersList" style="display:none"></div>
+  <div id="ordersEmpty" style="display:none" class="empty-state">
+    <div class="empty-icon">📭</div>
+    <p>暂无订单</p>
+    <a href="/" class="btn btn-primary">去下单</a>
+  </div>
+</div>
+
+<script>
+const statusMap = {
+  pending:   { label: '待确认', cls: 'status-pending' },
+  confirmed: { label: '已确认', cls: 'status-confirmed' },
+  in_transit:{ label: '运输中', cls: 'status-transit' },
+  delivered: { label: '已送达', cls: 'status-delivered' },
+  cancelled: { label: '已取消', cls: 'status-cancelled' }
+};
+
+let speedKmh = 60;
+
+async function loadSpeed() {
+  try {
+    const res = await fetch('/api/settings');
+    const data = await res.json();
+    if (data.settings && data.settings.transport_speed_kmh) {
+      speedKmh = parseFloat(data.settings.transport_speed_kmh);
+    }
+  } catch(e) {}
+}
+
+function estimateTime(meters) {
+  const hours = meters / 1000 / speedKmh;
+  if (hours < 1) return Math.round(hours * 60) + ' 分钟';
+  const h = Math.floor(hours);
+  const m = Math.round((hours - h) * 60);
+  return h + '小时' + (m > 0 ? m + '分钟' : '');
+}
+
+async function loadOrders() {
+  await loadSpeed();
+  try {
+    const res = await fetch('/api/orders');
+    const data = await res.json();
+
+    document.getElementById('ordersLoading').style.display = 'none';
+
+    if (!data.orders || data.orders.length === 0) {
+      document.getElementById('ordersEmpty').style.display = 'block';
+      return;
+    }
+
+    const listEl = document.getElementById('ordersList');
+    listEl.style.display = 'block';
+
+    let html = '<div class="orders-table-wrapper"><table class="orders-table"><thead><tr>';
+    html += '<th>订单号</th><th>车型</th><th>取货地址</th><th>送货地址</th>';
+    html += '<th>距离</th><th>预计耗时</th><th>预约时间</th><th>总价</th><th>状态</th><th>下单时间</th></tr></thead><tbody>';
+
+    data.orders.forEach(o => {
+      const st = statusMap[o.status] || statusMap.pending;
+      html += '<tr>';
+      html += '<td><strong>#' + o.id + '</strong></td>';
+      html += '<td>' + o.vehicle_type + '</td>';
+      html += '<td class="addr-cell" title="' + o.pickup_address + '">' + o.pickup_address + '</td>';
+      html += '<td class="addr-cell" title="' + o.delivery_address + '">' + o.delivery_address + '</td>';
+      html += '<td>' + formatDistance(o.distance_meters) + '</td>';
+      html += '<td><strong style="color:#1565c0">⏱ ' + estimateTime(o.distance_meters) + '</strong></td>';
+      html += '<td>' + new Date(o.scheduled_time).toLocaleString('zh-CN') + '</td>';
+      html += '<td class="price-cell">' + formatPrice(o.total_price) + '</td>';
+      html += '<td><span class="status-badge ' + st.cls + '">' + st.label + '</span></td>';
+      html += '<td>' + new Date(o.created_at).toLocaleString('zh-CN') + '</td>';
+      html += '</tr>';
+    });
+
+    html += '</tbody></table></div>';
+    listEl.innerHTML = html;
+  } catch (err) {
+    document.getElementById('ordersLoading').textContent = '加载失败，请刷新页面';
+  }
+}
+
+loadOrders();
+</script>
+
+<%- include('partials/footer') %>

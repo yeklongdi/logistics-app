@@ -1,0 +1,218 @@
+<%- include('partials/header', { title: '下单 - 物流下单系统' }) %>
+
+<div class="order-page">
+  <h2 class="page-title">📦 创建运输订单</h2>
+
+  <div class="order-layout">
+    <!-- 左侧：下单表单 -->
+    <div class="order-form-panel">
+      <form id="orderForm" onsubmit="handleSubmitOrder(event)">
+        <!-- 车型选择 -->
+        <div class="form-group">
+          <label for="vehicleType">车型选择 <span class="required">*</span></label>
+          <select id="vehicleType" name="vehicle_type" required onchange="updatePriceDisplay()">
+            <option value="">-- 请选择车型 --</option>
+            <% pricing.forEach(function(p) { %>
+            <option value="<%= p.vehicle_type %>" data-rate="<%= p.rate_per_meter %>">
+              <%= p.vehicle_type %> — <%= p.rate_per_meter.toFixed(2) %> 元/米
+              <% if (p.description) { %>(<%= p.description %>)<% } %>
+            </option>
+            <% }); %>
+          </select>
+          <div id="rateDisplay" class="rate-display" style="display:none">
+            当前单价：<strong id="currentRate"></strong> 元/米
+          </div>
+        </div>
+
+        <!-- 取货地址 -->
+        <div class="form-group">
+          <label for="pickupAddress">取货地址 <span class="required">*</span></label>
+          <input type="text" id="pickupAddress" name="pickup_address" required
+                 placeholder="请输入取货地址，可从下拉建议中选择">
+        </div>
+
+        <!-- 送货地址 -->
+        <div class="form-group">
+          <label for="deliveryAddress">送货地址 <span class="required">*</span></label>
+          <input type="text" id="deliveryAddress" name="delivery_address" required
+                 placeholder="请输入送货地址，可从下拉建议中选择">
+        </div>
+
+        <!-- 距离计算 -->
+        <div class="form-group">
+          <button type="button" id="calcDistanceBtn" class="btn btn-secondary" onclick="calculateDistance()">
+            📏 计算距离
+          </button>
+          <span id="distanceLoading" class="loading-text" style="display:none">正在计算...</span>
+          <div id="distanceResult" class="distance-result" style="display:none">
+            运输距离：<strong id="distanceValue"></strong>
+            <input type="hidden" id="distanceMeters" name="distance_meters" value="">
+          </div>
+          <div id="distanceError" class="alert alert-error" style="display:none"></div>
+        </div>
+
+        <!-- 价格显示 -->
+        <div id="priceBox" class="price-box" style="display:none">
+          <div class="price-label">预估总价</div>
+          <div class="price-value" id="totalPrice">¥0.00</div>
+          <div class="price-detail">
+            距离 <span id="priceDistance"></span> × 单价 <span id="priceRate"></span> 元/米
+          </div>
+          <div class="price-estimate" id="priceEstimate" style="display:none">
+            🚛 预计运输耗时：<strong id="estimateTimeText"></strong>
+            <span style="font-size:0.8em;color:#999">（按 <span id="estimateSpeed"></span> km/h 计算）</span>
+          </div>
+        </div>
+
+        <!-- 预约时间 -->
+        <div class="form-group">
+          <label for="scheduledTime">预约取货时间 <span class="required">*</span></label>
+          <input type="datetime-local" id="scheduledTime" name="scheduled_time" required>
+        </div>
+
+        <!-- 备注 -->
+        <div class="form-group">
+          <label for="notes">备注</label>
+          <textarea id="notes" name="notes" rows="3" placeholder="货物描述、特殊要求等（选填）"></textarea>
+        </div>
+
+        <!-- 提交 -->
+        <div class="form-group">
+          <button type="submit" class="btn btn-primary btn-block btn-large">✅ 提交订单</button>
+        </div>
+        <div id="submitError" class="alert alert-error" style="display:none"></div>
+        <div id="submitSuccess" class="alert alert-success" style="display:none"></div>
+      </form>
+    </div>
+
+    <!-- 右侧：地图预览 -->
+    <div class="order-map-panel">
+      <div id="mapContainer">
+        <div id="orderMap"></div>
+        <div id="mapPlaceholder" class="map-placeholder">
+          <div class="map-placeholder-icon">🗺️</div>
+          <p>输入地址并计算距离后<br>这里将显示路线预览</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Google Maps API -->
+<% if (googleMapsApiKey) { %>
+<script src="https://maps.googleapis.com/maps/api/js?key=<%= googleMapsApiKey %>&libraries=places&language=zh-CN"></script>
+<% } %>
+<script src="/js/map.js"></script>
+<script>
+  const pricingData = <%- JSON.stringify(pricing) %>;
+  let speedKmh = 60; // 默认60km/h，页面加载时从服务器获取
+
+  // 加载运输速度设置
+  async function loadSpeedSetting() {
+    try {
+      const res = await fetch('/api/settings');
+      const data = await res.json();
+      if (data.settings && data.settings.transport_speed_kmh) {
+        speedKmh = parseFloat(data.settings.transport_speed_kmh);
+      }
+    } catch(e) {}
+  }
+
+  function estimateTime(meters) {
+    const hours = meters / 1000 / speedKmh;
+    if (hours < 1) {
+      return Math.round(hours * 60) + ' 分钟';
+    }
+    const h = Math.floor(hours);
+    const m = Math.round((hours - h) * 60);
+    return h + '小时' + (m > 0 ? m + '分钟' : '');
+  }
+
+  function updatePriceDisplay() {
+    const select = document.getElementById('vehicleType');
+    const rateDisplay = document.getElementById('rateDisplay');
+    const currentRate = document.getElementById('currentRate');
+    const option = select.selectedOptions[0];
+
+    if (option && option.dataset.rate) {
+      currentRate.textContent = parseFloat(option.dataset.rate).toFixed(2);
+      rateDisplay.style.display = 'block';
+    } else {
+      rateDisplay.style.display = 'none';
+    }
+    recalcPrice();
+  }
+
+  function recalcPrice() {
+    const distance = parseFloat(document.getElementById('distanceMeters').value);
+    const select = document.getElementById('vehicleType');
+    const option = select.selectedOptions[0];
+    const priceBox = document.getElementById('priceBox');
+
+    if (distance > 0 && option && option.dataset.rate) {
+      const rate = parseFloat(option.dataset.rate);
+      const total = distance * rate;
+      document.getElementById('totalPrice').textContent = formatPrice(total);
+      document.getElementById('priceDistance').textContent = formatDistance(distance);
+      document.getElementById('priceRate').textContent = rate.toFixed(2);
+      // 预估时间
+      document.getElementById('estimateTimeText').textContent = estimateTime(distance);
+      document.getElementById('estimateSpeed').textContent = speedKmh;
+      document.getElementById('priceEstimate').style.display = 'block';
+      priceBox.style.display = 'block';
+    }
+  }
+
+  // 页面加载时获取速度设置
+  loadSpeedSetting();
+
+  async function handleSubmitOrder(e) {
+    e.preventDefault();
+    const form = e.target;
+    const errorEl = document.getElementById('submitError');
+    const successEl = document.getElementById('submitSuccess');
+    errorEl.style.display = 'none';
+    successEl.style.display = 'none';
+
+    const distance = parseFloat(document.getElementById('distanceMeters').value);
+    if (!distance || distance <= 0) {
+      errorEl.textContent = '请先计算运输距离';
+      errorEl.style.display = 'block';
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pickup_address: form.pickup_address.value,
+          delivery_address: form.delivery_address.value,
+          distance_meters: distance,
+          vehicle_type: form.vehicle_type.value,
+          scheduled_time: form.scheduled_time.value,
+          notes: form.notes.value
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        successEl.innerHTML = '✅ 订单提交成功！订单号：#' + data.order.id + '，总价：' + formatPrice(data.order.total_price);
+        successEl.style.display = 'block';
+        form.reset();
+        document.getElementById('distanceResult').style.display = 'none';
+        document.getElementById('priceBox').style.display = 'none';
+        document.getElementById('rateDisplay').style.display = 'none';
+        document.getElementById('distanceMeters').value = '';
+        setTimeout(() => { window.location.href = '/orders'; }, 2000);
+      } else {
+        errorEl.textContent = data.error;
+        errorEl.style.display = 'block';
+      }
+    } catch (err) {
+      errorEl.textContent = '提交失败，请重试';
+      errorEl.style.display = 'block';
+    }
+  }
+</script>
+
+<%- include('partials/footer') %>

@@ -1,0 +1,71 @@
+<%- include('partials/header', { title: '注册 - 物流下单系统' }) %>
+
+<div class="auth-page">
+  <div class="auth-card">
+    <h2>📝 用户注册</h2>
+    <form id="registerForm" onsubmit="handleRegister(event)">
+      <div class="form-group">
+        <label for="username">用户名 <span class="required">*</span></label>
+        <input type="text" id="username" name="username" required placeholder="请输入用户名">
+      </div>
+      <div class="form-group">
+        <label for="password">密码 <span class="required">*</span></label>
+        <input type="password" id="password" name="password" required placeholder="至少6个字符" minlength="6">
+      </div>
+      <div class="form-group">
+        <label for="email">邮箱</label>
+        <input type="email" id="email" name="email" placeholder="选填">
+      </div>
+      <div class="form-group">
+        <label for="phone">手机号</label>
+        <input type="tel" id="phone" name="phone" placeholder="选填">
+      </div>
+      <div class="form-group">
+        <button type="submit" class="btn btn-primary btn-block">注 册</button>
+      </div>
+      <div class="form-footer">
+        已有账号？<a href="/login">立即登录</a>
+      </div>
+      <div id="registerError" class="alert alert-error" style="display:none"></div>
+    </form>
+  </div>
+</div>
+
+<script>
+async function handleRegister(e) {
+  e.preventDefault();
+  const form = e.target;
+  const errorEl = document.getElementById('registerError');
+
+  if (form.password.value.length < 6) {
+    errorEl.textContent = '密码至少需要6个字符';
+    errorEl.style.display = 'block';
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: form.username.value,
+        password: form.password.value,
+        email: form.email.value,
+        phone: form.phone.value
+      })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      window.location.href = '/';
+    } else {
+      errorEl.textContent = data.error;
+      errorEl.style.display = 'block';
+    }
+  } catch (err) {
+    errorEl.textContent = '网络错误，请重试';
+    errorEl.style.display = 'block';
+  }
+}
+</script>
+
+<%- include('partials/footer') %>

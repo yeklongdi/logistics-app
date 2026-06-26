@@ -1,0 +1,27 @@
+  </main>
+  <footer class="footer">
+    <div class="container">
+      <p>&copy; 2026 物流下单系统 | 安全 · 高效 · 可靠</p>
+    </div>
+  </footer>
+  <script>
+    async function logout() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/login';
+    }
+
+    // 格式化价格
+    function formatPrice(price) {
+      return '¥' + (typeof price === 'number' ? price.toFixed(2) : parseFloat(price).toFixed(2));
+    }
+
+    // 格式化距离
+    function formatDistance(meters) {
+      if (meters >= 1000) {
+        return (meters / 1000).toFixed(2) + ' 公里';
+      }
+      return meters.toFixed(0) + ' 米';
+    }
+  </script>
+</body>
+</html>

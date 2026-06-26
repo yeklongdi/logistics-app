@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= typeof title !== 'undefined' ? title : '物流下单系统' %></title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="navbar">
+    <div class="container nav-inner">
+      <a href="/" class="nav-brand">🚚 物流下单系统</a>
+      <% if (user) { %>
+      <div class="nav-links">
+        <a href="/" class="nav-link">下单</a>
+        <a href="/orders" class="nav-link">我的订单</a>
+        <% if (user.role === 'admin') { %>
+        <a href="/admin" class="nav-link nav-admin">后台管理</a>
+        <% } %>
+        <span class="nav-user">👤 <%= user.username %></span>
+        <a href="#" class="nav-link" onclick="logout()">退出</a>
+      </div>
+      <% } %>
+    </div>
+  </nav>
+  <main class="container">
